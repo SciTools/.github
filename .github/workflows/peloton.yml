@@ -1,6 +1,6 @@
 # reference:
 #   - https://github.com/actions/checkout
-#   - https://github.com/marketplace/actions/setup-miniconda
+#   - https://github.com/conda-incubator/setup-miniconda
 #   - https://github.com/tibdex/github-app-token
 
 name: Peloton
