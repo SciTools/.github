@@ -1,0 +1,60 @@
+# reference:
+#   - https://github.com/actions/checkout
+#   - https://github.com/conda-incubator/setup-miniconda
+#   - https://github.com/tibdex/github-app-token
+
+name: Erbregnorie
+on:
+  schedule:
+    - cron: "22 02 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only log what would change; don't modify the project."
+        type: boolean
+        default: false
+
+jobs:
+  update_erbregnorie_project:
+    name: "Update Erbregnorie Project Board"
+    if: github.repository == 'SciTools/.github'
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        shell: bash -l {0}
+
+    steps:
+      - name: Generate token
+        id: generate_token
+        uses: tibdex/github-app-token@3beb63f4bd073e61482598c45c71c1019b59b73a
+        with:
+          app_id: ${{ secrets.AUTH_APP_ID }}
+          private_key: ${{ secrets.AUTH_APP_PRIVATE_KEY }}
+
+      - name: "Checkout repo"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: "Install miniconda"
+        uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb
+        with:
+          miniforge-version: latest
+          channels: conda-forge
+          auto-update-conda: false
+
+      - name: "Set up environment"
+        run: conda install -c conda-forge --file erbregnorie/requirements.txt
+
+      - name: "Update the Erbregnorie Project"
+        env:
+          TOKEN: ${{ steps.generate_token.outputs.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          dry_run_flag=""
+          if [ "$DRY_RUN" = "true" ]; then
+            dry_run_flag="--dry_run"
+          fi
+          python erbregnorie/update_project.py \
+            --verbose \
+            --bearer_token "$TOKEN" \
+            $dry_run_flag

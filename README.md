@@ -9,6 +9,10 @@ Organisational level things such as the SciTools README and organisation workflo
 - [`./peloton`](./peloton) - contains the scripts for automating population of the 
 [SciTools Peloton project](https://github.com/orgs/SciTools/projects/13?pane=info).
   See also [`.github/workflows/peloton.yml`](.github/workflows/peloton.yml).
+- [`./erbregnorie`](./erbregnorie) - contains the scripts for automating population of the
+[SciTools Erbregnorie project](https://github.com/orgs/SciTools/projects/63)
+with every open issue/PR across SciTools.
+  See also [`.github/workflows/erbregnorie.yml`](.github/workflows/erbregnorie.yml).
 - [`./templates`](./templates) - tooling for standardising files across
 SciTools repos.
 
