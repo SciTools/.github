@@ -173,6 +173,11 @@ class TestHelpers(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Prioritised Backlog"):
             up.resolve_project(run, "SciTools", 63)
 
+    def test_resolve_project_missing_scheduling_raises(self):
+        run = FakeGitHub(fields=make_fields()[:1])
+        with self.assertRaisesRegex(ValueError, "Scheduling"):
+            up.resolve_project(run, "SciTools", 63)
+
     def test_resolve_project_missing_status_field_raises(self):
         run = FakeGitHub(fields=[{}])
         with self.assertRaisesRegex(ValueError, "Status"):
@@ -202,9 +207,22 @@ class TestHelpers(unittest.TestCase):
             ProjectItem("p4", None, "Prioritised Backlog", "Scheduled"),
             ProjectItem("p5", None, "Backlog", None),
         ]
-        to_add, to_prioritise = up.plan_sync([existing, new], project_items)
+        to_add, _, to_prioritise = up.plan_sync([existing, new], project_items)
         self.assertEqual(to_add, [new])
         self.assertEqual([p.item_id for p in to_prioritise], ["p1", "p2"])
+
+    def test_plan_sync_repairs_open_items_left_without_status(self):
+        # E.g. a previous run was rate limited between AddItem and SetStatus.
+        open_item = OpenItem("c1", "iris", "Issue", 1)
+        closed_item = OpenItem("c9", "iris", "Issue", 9)
+        project_items = [
+            ProjectItem("p1", open_item, None, None),
+            ProjectItem("p2", closed_item, None, None),
+            ProjectItem("p3", open_item, None, "Scheduled"),
+            ProjectItem("p4", None, None, None),
+        ]
+        _, to_backlog, _ = up.plan_sync([open_item], project_items)
+        self.assertEqual([p.item_id for p in to_backlog], ["p1"])
 
 
 class TestSync(unittest.TestCase):
@@ -231,6 +249,18 @@ class TestSync(unittest.TestCase):
         self.assertEqual(run.ops("SetStatus"), [{
             "project": "PVT_x", "item": "p1",
             "field": "field-status", "option": "opt-Prioritised Backlog"}])
+
+    def test_sync_sets_backlog_on_items_left_without_status(self):
+        run = FakeGitHub(
+            repos=[("iris", False)],
+            open_items={"iris": [("Issue", 1)]},
+            project_items=[project_node("p1", ("iris", "Issue", 1))],
+        )
+        result = up.sync(run, pause=0)
+        self.assertEqual((result.repaired, result.added, result.skipped), (1, 0, 1))
+        self.assertEqual(run.ops("SetStatus"), [{
+            "project": "PVT_x", "item": "p1",
+            "field": "field-status", "option": "opt-Backlog"}])
 
     def test_sync_dry_run_makes_no_mutations(self):
         run = FakeGitHub(

@@ -72,6 +72,7 @@ class SyncResult:
     added: int = 0
     skipped: int = 0
     prioritised: int = 0
+    repaired: int = 0
     errors: int = 0
     rate_limited: bool = False
 
@@ -244,6 +245,12 @@ def label(item: OpenItem) -> str:
     return f"[{item.repo}] {item.kind} #{item.number}"
 
 
+def _single_select_field(project: dict, name: str) -> Optional[dict]:
+    return next(
+        (f for f in project["fields"]["nodes"] if f.get("name") == name), None
+    )
+
+
 def resolve_project(run: Runner, org: str, number: int) -> Project:
     """Look up the project's node ID and Status options, checking the board setup."""
     data = run(PROJECT_QUERY, {"org": org, "number": number})
@@ -251,20 +258,25 @@ def resolve_project(run: Runner, org: str, number: int) -> Project:
     if project is None:
         raise ValueError(f"Project {org}/{number} not found (or no access).")
 
-    status = next(
-        (f for f in project["fields"]["nodes"] if f.get("name") == STATUS_FIELD),
-        None,
-    )
-    if status is None:
-        raise ValueError(
-            f"Project has no single-select field named {STATUS_FIELD!r}."
-        )
+    required = {
+        STATUS_FIELD: (BACKLOG, PRIORITISED_BACKLOG),
+        SCHEDULING_FIELD: (SCHEDULED,),
+    }
+    for field_name, option_names in required.items():
+        field = _single_select_field(project, field_name)
+        if field is None:
+            raise ValueError(
+                f"Project has no single-select field named {field_name!r}."
+            )
+        present = {o["name"] for o in field["options"]}
+        missing = [o for o in option_names if o not in present]
+        if missing:
+            raise ValueError(
+                f"{field_name!r} field is missing option(s): {', '.join(missing)}."
+            )
+
+    status = _single_select_field(project, STATUS_FIELD)
     options = {o["name"]: o["id"] for o in status["options"]}
-    missing = [o for o in (BACKLOG, PRIORITISED_BACKLOG) if o not in options]
-    if missing:
-        raise ValueError(
-            f"{STATUS_FIELD!r} field is missing option(s): {', '.join(missing)}."
-        )
     return Project(project["id"], status["id"], options)
 
 
@@ -321,15 +333,26 @@ def fetch_project_items(run: Runner, project_id: str) -> list:
 
 
 def plan_sync(open_items: list, project_items: list) -> tuple:
-    """Return (open items to add, project items to move to Prioritised Backlog)."""
+    """
+    Return (open items to add, project items to set to Backlog,
+    project items to move to Prioritised Backlog).
+    """
     on_board = {p.content.content_id for p in project_items if p.content}
     to_add = [i for i in open_items if i.content_id not in on_board]
+    # Open items on the board with no Status, e.g. a previous run was rate
+    #  limited between adding the item and setting its Status.
+    open_ids = {i.content_id for i in open_items}
+    to_backlog = [
+        p for p in project_items
+        if p.status is None and p.scheduling != SCHEDULED
+        and p.content and p.content.content_id in open_ids
+    ]
     # Only promote from Backlog/unset, so in-flight work is never pulled back.
     to_prioritise = [
         p for p in project_items
         if p.scheduling == SCHEDULED and p.status in (None, BACKLOG)
     ]
-    return to_add, to_prioritise
+    return to_add, to_backlog, to_prioritise
 
 
 def _set_status(run: Runner, project: Project, item_id: str, option: str) -> None:
@@ -360,11 +383,12 @@ def sync(run: Runner, dry_run: bool = False, pause: float = 1.0) -> SyncResult:
         open_items.extend(repo_items)
 
     project_items = fetch_project_items(run, project.id)
-    to_add, to_prioritise = plan_sync(open_items, project_items)
+    to_add, to_backlog, to_prioritise = plan_sync(open_items, project_items)
     result.skipped = len(open_items) - len(to_add)
     logging.info(
         f"{len(open_items)} open issues/PRs, {len(project_items)} items on "
-        f"board: {len(to_add)} to add, {len(to_prioritise)} to prioritise."
+        f"board: {len(to_add)} to add, {len(to_backlog)} missing a Status, "
+        f"{len(to_prioritise)} to prioritise."
     )
     prefix = "[dry run] Would " if dry_run else ""
 
@@ -395,6 +419,13 @@ def sync(run: Runner, dry_run: bool = False, pause: float = 1.0) -> SyncResult:
             ):
                 result.prioritised += 1
 
+        for item in to_backlog:
+            if mutate(
+                f"set {label(item.content)} to {BACKLOG} (had no Status)",
+                lambda: _set_status(run, project, item.item_id, BACKLOG),
+            ):
+                result.repaired += 1
+
         for item in to_add:
             def add_to_backlog():
                 data = run(ADD_ITEM_MUTATION,
@@ -421,6 +452,7 @@ def summarise(result: SyncResult, dry_run: bool) -> str:
         "",
         f"- Added to {BACKLOG}: {result.added}",
         f"- Moved to {PRIORITISED_BACKLOG}: {result.prioritised}",
+        f"- Set to {BACKLOG} (had no Status): {result.repaired}",
         f"- Already on board (skipped): {result.skipped}",
         f"- Errors: {result.errors}",
     ]

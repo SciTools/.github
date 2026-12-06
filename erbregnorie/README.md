@@ -16,6 +16,8 @@ run it:
 3. Moves any item whose **Scheduling** field is **Scheduled** and whose
    Status is Backlog (or empty) to **Prioritised Backlog**. Items already in
    later columns (In Progress, etc.) are never moved back.
+4. Sets Status = Backlog on any open issue/PR that is on the board with no
+   Status (e.g. an earlier run was rate-limited part-way through adding it).
 
 Everything after that (In Progress, In Review, Done, ...) is done by hand.
 The script never removes items, and it never changes fields other than Status.
