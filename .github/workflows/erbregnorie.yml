@@ -17,7 +17,6 @@ on:
 jobs:
   update_erbregnorie_project:
     name: "Update Erbregnorie Project Board"
-    if: github.repository == 'SciTools/.github'
     runs-on: ubuntu-latest
 
     defaults:
