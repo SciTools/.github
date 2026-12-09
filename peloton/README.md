@@ -40,7 +40,7 @@ refresh operations:
 
 (For the GitHub Action: a token is generated on-the-fly by the `scitools-ci` 
 GitHub App, via the 
-[`tibdex/github-app-token` action](https://github.com/tibdex/github-app-token).
+[`create-github-app-token` action](https://github.com/actions/create-github-app-token).
 See [the GitHub Action](../.github/workflows/peloton.yml) for more.)
 
 ### Set up an environment
