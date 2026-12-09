@@ -22,11 +22,13 @@ jobs:
         fetch-depth: 2
 
     - name: Generate Token
-      id: generate_token
-      uses: tibdex/github-app-token@3beb63f4bd073e61482598c45c71c1019b59b73a
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+      id: generate-token
       with:
-        app_id: ${{ secrets.AUTH_APP_ID }}
-        private_key: ${{ secrets.AUTH_APP_PRIVATE_KEY }}
+        app-id: ${{ secrets.AUTH_APP_ID }}
+        private-key: ${{ secrets.AUTH_APP_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
 
     - name: Set up Python
       # templates/_templating_scripting.py only needs builtins to run.
